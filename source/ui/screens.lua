@@ -35,10 +35,28 @@ function Ui.effects(dt)
 	end
 end
 
-function Ui.drawToasts(dt)
+function Ui.drawToasts(dt, top)
 	local t = toasts[1]
 	if not t then return end
 	t.t = t.t + dt
+	if top then
+		-- the ceremony: the toast drops in over the board, clear of the stamp
+		local y = 6
+		if t.t < 0.25 then y = -28 + 34 * t.t / 0.25 end
+		if t.t > 2.4 then y = 6 - (t.t - 2.4) * 120 end
+		if y >= 0 then
+			gfx.setColor(B)
+			gfx.fillRoundRect(6, y - 2, 232, 28, 6)
+			gfx.setColor(W)
+			gfx.setLineWidth(2)
+			gfx.drawRoundRect(6, y - 2, 232, 28, 6)
+			gfx.setLineWidth(1)
+			Art.lantern(22, y + 12, 20, true, true)
+			Art.text(t.text, 36, y + 4, Art.fonts.bold)
+		end
+		if t.t > 2.7 then table.remove(toasts, 1) end
+		return
+	end
 	local y = 240 - 30
 	if t.t < 0.25 then y = 240 - 30 * t.t / 0.25 end
 	if t.t > 2.4 then y = 210 + (t.t - 2.4) * 120 end
@@ -99,24 +117,19 @@ local function tabs(G)
 	gfx.drawLine(0, 37, 400, 37)
 end
 
--- the district's own street: one lamp per lit town, bright by lamps earned
-local function districtStreet(G, d, x, y, w)
+-- the district's lamps earned, as a bar
+local function districtBar(G, d, x, y, w)
 	local count = #Districts[d].puzzles
-	gfx.setColor(W)
-	gfx.drawLine(x, y + 22, x + w, y + 22)
-	local step = w / count
+	local got = 0
 	for i = 1, count do
 		local r = Game.record(G, d, i)
-		local lx = math.floor(x + (i - 0.5) * step)
-		if r then
-			gfx.setColor(W)
-			gfx.fillRect(lx - 1, y + 8, 2, 14)
-			gfx.fillRect(lx - 2, y + 2 + (3 - r.s), 4, 5 + r.s)
-		else
-			gfx.setColor(W)
-			gfx.fillRect(lx, y + 14, 1, 8)
-		end
+		if r then got = got + r.s end
 	end
+	Art.lantern(x + 6, y + 8, 18, true, got > 0)
+	gfx.setColor(W)
+	gfx.drawRect(x + 18, y + 2, w - 18, 12)
+	if got > 0 then gfx.setPattern(Art.LIT); gfx.fillRect(x + 20, y + 4, math.floor((w - 22) * got / (count * 3)), 8) end
+	gfx.setColor(W)
 end
 
 local function lotsGrid(G, d)
@@ -175,7 +188,7 @@ local function lotPanel(G, d)
 		local cs = math.floor(66 / p.n)
 		Art.miniTown(p, 396 - p.n * cs, 80, cs, r ~= nil)
 	end
-	districtStreet(G, d, x, 190, 168)
+	districtBar(G, d, x, 196, 168)
 end
 
 local function dailyPanel(G)
@@ -280,10 +293,10 @@ function Ui.play(G, dt)
 	local P = G.play
 	local Bd = P.B
 	local t = G.t
-	local frac = Game.dialFraction(G)
+	local dial = Game.dialFraction(G)
 	-- mistakes show once the board has settled, never mid-slide
 	Art.quiet = not Game.settled(P)
-	Art.board(P, t, frac)
+	Art.board(P, t, dial)
 	Art.quiet = false
 
 	local x = Const.PANEL_X
@@ -291,9 +304,14 @@ function Ui.play(G, dt)
 	-- and the count of streets still dark beside it
 	local streets = #Bd.streets
 	local dark = Board.dark(Bd)
-	Art.bigLamp(x + 44, 66, (streets - dark) / streets, t)
+	-- the glass never shows full (rays) unless the town is really solved
+	local frac = (streets - dark) / streets
+	if dark == 0 then frac = 0.96 end
+	Art.bigLamp(x + 44, 66, frac, t)
 	Art.text(tostring(dark), x + 120, 52, Art.fonts.big, "center")
 	Art.text("dark", x + 120, 82, Art.fonts.small, "center")
+	-- which way the crank slides: along the row or down the column
+	Art.axisGlyph(x + 120, 116, P.axis)
 	-- a wrong house or street says why, on a white plate over the post
 	local msg = Game.settled(P) and Ui.problem(Bd, P.S)
 	if msg then
@@ -334,18 +352,18 @@ end
 
 -- coach lines: short enough for the 160 px panel in the small font
 Ui.COACH = {
-	{ "Light every street.", "A lamp lights its", "row and column up", "to the houses.", "", "" },
-	{ "Crank: slide the", "lamp along the", "street (the arrows).", "Lamps never light", "each other.", "" },
-	{ "B: dot a cell (no", "lamp). Crank skips", "dots. A: lamp here", "or off. Menu: hint,", "restart, leave.", "" },
+	{ "Light every street.", "A lamp lights its", "row and column.", "", "", "Crank or A: a lamp." },
+	{ "Lamps never light", "each other.", "Left/right: crank", "slides on the row.", "Up/down: on the", "column (framed)." },
+	{ "B: dot, no lamp.", "Crank skips dots.", "A: lamp on / off.", "Menu: hint,", "restart, leave.", "" },
 }
 
 function Ui.coachLines(P)
 	local lines = Ui.COACH[P.coach]
 	if P.coach == 1 and P.coachHouse then
 		local n = P.B.num[P.coachHouse]
-		local out = { lines[1], lines[2], lines[3], lines[4], "", "" }
-		out[5] = "Ringed house: " .. n
-		out[6] = n == 1 and "lamp beside it." or "lamps beside it."
+		local out = { lines[1], lines[2], lines[3], "", "", lines[6] }
+		out[4] = "Ringed house: " .. n
+		out[5] = n == 1 and "lamp beside it." or "lamps beside it."
 		return out
 	end
 	return lines
@@ -395,8 +413,10 @@ function Ui.solved(G)
 	end
 	for s = 1, 3 do
 		local at = 0.45 + (s - 1) * 0.18
-		if st > at then Ui.lampSlot(x + 12 + (s - 1) * 26, 154, s <= P.stars, 24) end
+		if st > at then Ui.lampSlot(x + 12 + (s - 1) * 30, 150, s <= P.stars, 24) end
 	end
+	-- what the three lamps mean, said once, small
+	if st > 1 then Art.text("lit   no hint   par", x, 166, Art.fonts.tiny) end
 	if st > 1 then
 		if P.newBest then Art.text("new best", x, 180, Art.fonts.bold) end
 		if (t * 1.5) % 2 < 1.4 then

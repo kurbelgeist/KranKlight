@@ -29,6 +29,7 @@ function Game.new(opts)
 	save.daily = save.daily or { last = -1, streak = 0, best = 0 }
 	save.feats = save.feats or {}
 	save.slides = save.slides or 0
+	save.wip = save.wip or {}
 	local G = {
 		state = "title", t = 0, save = save, day = opts.day or 0,
 		preset = Const.PRESETS[opts.preset] and opts.preset or Const.PRESET_DEFAULT,
@@ -86,8 +87,17 @@ function Game.featProgress(G, id)
 	return nil
 end
 
--- the town in progress, kept in the save so a quit, a sleep or a flat battery
--- never costs a long Castle Hill
+-- every unfinished town keeps its own slot in the save (save.wip, keyed by
+-- town), so a quit, a sleep, a flat battery or a peek at another lot never
+-- costs a long Castle Hill. At most Game.WIP_MAX slots; the oldest goes first.
+Game.WIP_MAX = 12
+
+local function wipKey(d, i, day)
+	if d == "daily" then return "daily:" .. tostring(day) end
+	return tostring(d) .. ":" .. tostring(i)
+end
+Game.wipKey = wipKey
+
 function Game.snapshot(G)
 	local P = G.play
 	if G.state ~= "play" or not P then return end
@@ -97,19 +107,30 @@ function Game.snapshot(G)
 		if B.lamp[i] then lamps[#lamps + 1] = i end
 		if B.dot[i] then dots[#dots + 1] = i end
 	end
-	G.save.current = { d = tostring(P.d), i = P.i, day = P.day or G.day, lamps = table.concat(lamps, ","),
-		dots = table.concat(dots, ","), time = P.time, hints = P.hints }
+	local wip = G.save.wip
+	local key = wipKey(P.d, P.i, P.day or G.day)
+	if #lamps == 0 and #dots == 0 then wip[key] = nil return end
+	G.save.wipSeq = (G.save.wipSeq or 0) + 1
+	wip[key] = { lamps = table.concat(lamps, ","), dots = table.concat(dots, ","), time = P.time,
+		hints = P.hints, seq = G.save.wipSeq }
+	-- keep the newest slots only
+	local keys = {}
+	for k in pairs(wip) do keys[#keys + 1] = k end
+	if #keys > Game.WIP_MAX then
+		table.sort(keys, function(a, b) return (wip[a].seq or 0) < (wip[b].seq or 0) end)
+		for j = 1, #keys - Game.WIP_MAX do wip[keys[j]] = nil end
+	end
 end
 
 local function restore(G, P)
-	local c = G.save.current
-	if not c or c.d ~= tostring(P.d) or c.i ~= P.i then return false end
-	if P.d == "daily" and c.day ~= G.day then return false end
+	local c = G.save.wip[wipKey(P.d, P.i, P.day or G.day)]
+	if not c then return false end
 	local B = P.B
 	local N = B.n * B.n
 	local function cells(str)
 		local out = {}
-		for v in string.gmatch(str or "", "[^,]+") do
+		if type(str) ~= "string" then return out end
+		for v in string.gmatch(str, "[^,]+") do
 			local i = tonumber(v)
 			if i and i >= 1 and i <= N and i == math.floor(i) and B.street[i] then out[#out + 1] = i end
 		end
@@ -128,8 +149,7 @@ local function restore(G, P)
 end
 
 function Game.inProgress(G, d, i)
-	local c = G.save.current
-	return c ~= nil and c.d == tostring(d) and c.i == i and (d ~= "daily" or c.day == G.day)
+	return G.save.wip[wipKey(d, i, G.day)] ~= nil
 end
 function Game.dailyDone(G) return G.save.daily.last == G.day end
 
@@ -239,27 +259,46 @@ local function dirs(G, inp, dt)
 	return out
 end
 
-Game.SETTLE = 0.45
+Game.SETTLE = 0.6
 
 -- has the board been still long enough to call a mistake a mistake?
 function Game.settled(P) return (P.settle or 9) >= Game.SETTLE end
 
--- re-read every house after a change; a house that gets its lamps chimes at
--- once. A wrong house or street only buzzes (and shows) once the board has
--- settled (Game.SETTLE): a lamp sliding past a house must not buzz on the way.
+-- re-read every house after a change. Right and wrong are only called once
+-- the board has settled (Game.SETTLE with the crank at rest between detents):
+-- a lamp sliding past a house must neither chime nor buzz on the way.
 local function checkUnits(G, evs)
 	local P = G.play
+	P.S = Board.states(P.B)
+	P.settle = 0
+	P.changes = (P.changes or 0) + 1
+end
+
+-- the board came to rest: chime for houses newly met, buzz once if it holds
+-- more mistakes than before
+local function settleNow(G, evs)
+	local P = G.play
 	local B = P.B
-	local S = Board.states(B)
+	P.okAck = P.okAck or {}
+	local met = 0
 	for _, h in ipairs(B.houses) do
-		local st, prev = S.house[h], P.S.house[h]
-		if st ~= prev and st == "ok" and B.num[h] > 0 then
-			ev(evs, "house_ok", { h = h, tier = 2 })
-			if P.coach == 1 and h == P.coachHouse then P.coach, P.coachT = 2, 0 end
+		if P.S.house[h] == "ok" and B.num[h] > 0 then
+			if not P.okAck[h] then
+				P.okAck[h] = true
+				met = met + 1
+				if P.coach == 1 and h == P.coachHouse then P.coach, P.coachT = 2, 0 end
+			end
+		else
+			P.okAck[h] = nil
 		end
 	end
-	P.S = S
-	P.settle = 0
+	if met > 0 then ev(evs, "house_ok", { n = met, tier = 2 }) end
+	-- buzz once for any mistake that was not there at the last rest
+	local ack = P.badAck or {}
+	for k in pairs(P.S.badSet) do
+		if not ack[k] then ev(evs, "unit_bad") break end
+	end
+	P.badAck = P.S.badSet
 end
 
 -- re-read the units after a change made outside the dial (tests)
@@ -283,7 +322,7 @@ local function finish(G, evs)
 	P.stars = stars
 	P.coach = nil
 	local s = G.save
-	s.current = nil
+	s.wip[wipKey(P.d, P.i, P.day or G.day)] = nil
 	local secs = math.floor(P.time + 0.5)
 	P.secs = secs
 	if P.d == "daily" then
@@ -341,12 +380,9 @@ local function tickPlay(G, inp, dt, evs)
 	end
 	P.sweepT = P.sweepT + dt
 	local was = P.settle or 9
-	P.settle = was + dt
-	if was < Game.SETTLE and P.settle >= Game.SETTLE then
-		-- the board came to rest: buzz once if it holds more mistakes than before
-		if P.S.bad > (P.badAck or 0) then ev(evs, "unit_bad") end
-		P.badAck = P.S.bad
-	end
+	-- the clock of rest only runs while the crank sits between detents
+	if math.abs(P.acc) < 1 and math.abs(inp.crank or 0) < 1 then P.settle = was + dt end
+	if was < Game.SETTLE and (P.settle or 9) >= Game.SETTLE then settleNow(G, evs) end
 
 	if inp.leave then
 		Game.snapshot(G)
@@ -366,6 +402,8 @@ local function tickPlay(G, inp, dt, evs)
 			Board.reset(B)
 			P.S = Board.states(B)
 			P.time, P.acc, P.confirm = 0, 0, nil
+			P.badAck, P.settle, P.sweepCell, P.okAck = {}, nil, nil, {}
+			P.flash, P.block = {}, {}
 			ev(evs, "restart")
 		elseif inp.b then
 			P.confirm = nil
@@ -373,12 +411,15 @@ local function tickPlay(G, inp, dt, evs)
 		end
 		return
 	end
-	P.time = P.time + dt
+	-- the clock waits while a coach plate is up: reading is not playing
+	if not P.coach then P.time = P.time + dt end
 	if P.coach then
 		P.coachT = P.coachT + dt
-		if P.coach == 1 and not P.coachHouse and Board.lamps(B) >= 2 then P.coach, P.coachT = 2, 0 end
-		if P.coach == 2 and P.slides >= 4 and P.coachT > 2 then P.coach, P.coachT = 3, 0 end
-		if P.coach == 3 and P.coachT > 9 then P.coach = nil end
+		P.coachChanges0 = P.coachChanges0 or (P.changes or 0)
+		local did = (P.changes or 0) - P.coachChanges0
+		if P.coach == 1 and not P.coachHouse and (Board.lamps(B) >= 2 or P.coachT > 20) then P.coach, P.coachT = 2, 0; P.coachChanges0 = P.changes or 0
+		elseif P.coach == 2 and P.coachT > 3 and (did >= 3 or P.coachT > 14) then P.coach, P.coachT = 3, 0; P.coachChanges0 = P.changes or 0
+		elseif P.coach == 3 and P.coachT > 10 then P.coach = nil end
 	end
 	if inp.hint then
 		local c = Board.hintCell(B)
@@ -409,6 +450,7 @@ local function tickPlay(G, inp, dt, evs)
 	if mv.right and P.c < n then P.c, moved = P.c + 1, true end
 	if moved then
 		P.acc = 0
+		P.offRun = nil
 		ev(evs, "move", { r = P.r, c = P.c })
 	elseif mv.up or mv.down or mv.left or mv.right then
 		ev(evs, "edge")
@@ -438,10 +480,19 @@ local function tickPlay(G, inp, dt, evs)
 			break
 		end
 		local old = Board.runLamp(B, run)
-		local to = Board.step(B, run, dir)
+		local to
+		if not old then
+			-- an empty street: the first detent, either way, puts the lamp under
+			-- the cursor, or on the nearest open cell in the crank's direction.
+			-- Turning on back after taking the lamp down does not bring it back.
+			if dir < 0 and P.offRun == run then to = nil else to = Board.enter(B, run, cell, dir) end
+		else
+			to = Board.step(B, run, dir)
+		end
 		if to then
-			local op, np = old and Board.pos(run, old) or 0, to > 0 and Board.pos(run, to) or 0
-			blink(P, Board.blockers(B, run, math.min(op, np), math.max(op, np), old))
+			local op, np = old and Board.pos(run, old) or Board.pos(run, cell), to > 0 and Board.pos(run, to) or 0
+			if to > 0 then blink(P, Board.blockers(B, run, math.min(op, np), math.max(op, np), old)) end
+			P.offRun = (to == 0) and run or nil
 			Board.slide(B, run, to)
 			if to > 0 then
 				P.r, P.c = Board.rc(B, to)
@@ -456,16 +507,17 @@ local function tickPlay(G, inp, dt, evs)
 		else
 			P.acc = 0
 			-- a refusal explains itself: the lamps that close the rest of the street blink
-			if dir > 0 then
-				local op = old and Board.pos(run, old) or 0
-				blink(P, Board.blockers(B, run, op, #run + 1, old))
-			end
+			local op = old and Board.pos(run, old) or Board.pos(run, cell)
+			if dir > 0 then blink(P, Board.blockers(B, run, op, #run + 1, old))
+			elseif old or P.offRun ~= run then blink(P, Board.blockers(B, run, 0, op, old)) end
 			ev(evs, "refuse", { cell = cell })
 			break
 		end
 	end
 
-	-- A (for docked play): a lamp here, or take it down
+	-- A (for docked play): a lamp here, or take it down. The crank may have
+	-- moved the cursor this frame: act on the cell drawn under it.
+	cell = Board.cell(B, P.r, P.c)
 	if inp.a then
 		if not B.street[cell] then
 			ev(evs, "refuse", { cell = cell })
@@ -513,6 +565,7 @@ local function tickSelect(G, inp, dt, evs)
 				Game.start(G, evs, "daily", 0)
 			else
 				G.focus = "lots"
+				G.selAcc = 0
 				ev(evs, "focus")
 			end
 		elseif inp.b then
@@ -601,7 +654,9 @@ function Game.tick(G, inp, dt)
 	G.t = G.t + dt
 	if G.state == "title" then
 		tickDemo(G, dt)
-		if inp.any or math.abs(inp.crank or 0) > 20 then
+		G.titleCrank = (G.titleCrank or 0) + math.abs(inp.crank or 0)
+		if inp.any or G.titleCrank > 60 then
+			G.titleCrank = 0
 			G.state, G.t, G.focus = "select", 0, "lots"
 			local w = -Const.REPEAT_DELAY
 			G.rep = { up = w, down = w, left = w, right = w } -- the start press is not a move

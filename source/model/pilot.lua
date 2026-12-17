@@ -40,7 +40,11 @@ function Pilot.input(P, G, dt)
 	-- the wanted cell is closed (a wrong lamp lights it, or a dot): ask the proof
 	if not Board.open(B, want, Board.runLamp(B, run)) then inp.hint = true; return inp end
 	local lamp = Board.runLamp(B, run)
-	local lp = lamp and Board.pos(run, lamp) or 0
-	inp.crank = (lp < Board.pos(run, want)) and P.speed or -P.speed
+	-- an empty street: the first detent puts a lamp at the cursor (or the next
+	-- open cell that way), so crank from the cursor towards the wanted cell
+	local lp = lamp and Board.pos(run, lamp) or Board.pos(run, cur)
+	local wp = Board.pos(run, want)
+	if lp == wp and not lamp then inp.crank = P.speed return inp end
+	inp.crank = (lp < wp) and P.speed or -P.speed
 	return inp
 end

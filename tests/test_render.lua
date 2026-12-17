@@ -182,15 +182,15 @@ ok(game.play.confirm and Board.lamps(game.play.B) == placed, "restart from the m
 taps.b = true; frames(2)
 ok(not game.play.confirm and Board.lamps(game.play.B) == placed, "B keeps the town")
 menu.leave(); frames(2)
-ok(game.state == "select" and saved.current and saved.current.i == 3, "leave returns to the lots and saves the town in progress")
+ok(game.state == "select" and saved.wip and saved.wip["2:3"], "leave returns to the lots and saves the town in progress")
 ok(menuItems <= 3, "never more than three system menu items (" .. menuItems .. ")")
 playdate.gameWillPause()
 Game.start(game, {}, 2, 3)
 ok(Board.lamps(game.play.B) == placed and game.play.resumed, "reopening the lot resumes the town")
 -- a mangled save loads safely
-saved = { preset = "Z", daily = { streak = "x" }, solved = { ["1:1"] = { t = 5 }, ["1:2"] = 7 }, current = { d = 3 } }
+saved = { preset = "Z", daily = { streak = "x" }, solved = { ["1:1"] = { t = 5 }, ["1:2"] = 7 }, wip = { ["2:3"] = { lamps = {}, dots = 5 }, [4] = {} } }
 local s2 = Store.load()
-ok(s2.preset == Const.PRESET_DEFAULT and s2.daily.best == 0 and next(s2.solved) == nil and s2.current == nil, "Store.load cleans a mangled save")
+ok(s2.preset == Const.PRESET_DEFAULT and s2.daily.best == 0 and next(s2.solved) == nil and s2.wip["2:3"].lamps == "" and s2.wip[4] == nil, "Store.load cleans a mangled save")
 
 -- randomized input through the real loop
 math.randomseed(11)

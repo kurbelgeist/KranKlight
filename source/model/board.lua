@@ -140,6 +140,20 @@ function Board.step(B, run, dir)
 	return 0
 end
 
+-- an empty street's first detent: the cursor's cell if it is open, else the
+-- nearest open cell from it in direction dir. nil if there is none.
+function Board.enter(B, run, cursor, dir)
+	local k = Board.pos(run, cursor)
+	if k == 0 then k = dir > 0 and 1 or #run end
+	if Board.open(B, run[k], nil) then return run[k] end
+	local j = k + dir
+	while j >= 1 and j <= #run do
+		if Board.open(B, run[j], nil) then return run[j] end
+		j = j + dir
+	end
+	return nil
+end
+
 -- the lamps that made the dial skip cells of the run between positions lo and hi
 function Board.blockers(B, run, lo, hi, moving)
 	local seen, out = {}, {}
@@ -232,14 +246,16 @@ end
 function Board.clashing(B, i) return B.lamp[i] and B.lit[i] > 1 end
 
 function Board.states(B)
-	local S = { house = {}, dead = {}, bad = 0 }
+	-- badSet names every mistake ("over:12", "short:12", "dark:30") so a new
+	-- mistake can be told from an old one
+	local S = { house = {}, dead = {}, bad = 0, badSet = {} }
 	for _, h in ipairs(B.houses) do
 		local st = Board.houseState(B, h)
 		S.house[h] = st
-		if st == "over" or st == "dead" then S.bad = S.bad + 1 end
+		if st == "over" or st == "dead" then S.bad = S.bad + 1; S.badSet[st .. ":" .. h] = true end
 	end
 	for _, i in ipairs(B.streets) do
-		if Board.darkDead(B, i) then S.dead[i] = true; S.bad = S.bad + 1 end
+		if Board.darkDead(B, i) then S.dead[i] = true; S.bad = S.bad + 1; S.badSet["dark:" .. i] = true end
 	end
 	return S
 end

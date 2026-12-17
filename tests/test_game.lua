@@ -46,6 +46,21 @@ for _ = 1, #run + 1 do tick(G, { crank = -step }) end
 ok(Board.runLamp(B, run) == nil, "turning back past the first cell takes the lamp down")
 evs = tick(G, { crank = -step })
 ok(has(evs, "refuse"), "the dial refuses below an empty street")
+-- an empty street: the first detent puts the lamp under the cursor
+for _, i in ipairs(B.streets) do
+	local r = Board.run(B, i, "row")
+	if #r >= 3 and Board.open(B, r[3], nil) and not Board.runLamp(B, r) then
+		P.r, P.c = Board.rc(B, r[3]); P.axis = "row"; P.acc = 0; P.offRun = nil
+		tick(G, { crank = -step })
+		ok(B.lamp[r[3]], "the first detent (even backwards) lights the cursor's cell")
+		tick(G, { crank = -step }); tick(G, { crank = -step }); tick(G, { crank = -step })
+		ok(not Board.runLamp(B, r), "cranking back takes it down")
+		evs = tick(G, { crank = -step })
+		ok(not Board.runLamp(B, r) and has(evs, "refuse"), "and turning on back does not bring it back")
+		break
+	end
+end
+Board.reset(B); P.S = Board.states(B)
 -- half a detent then a move: the residue is spent (SKILL §10)
 tick(G, { crank = step * 0.6 })
 tick(G, { crank = 0, rightP = true })
@@ -99,16 +114,17 @@ if target then
 		if j and B.lit[j] == 0 then
 			P.r, P.c = Board.rc(B, j)
 			evs = tick(G, { crank = 0, a = true })
-			if has(evs, "house_ok") then chimed = true end
 		end
 	end
+	ok(not has(evs, "house_ok"), "no chime the instant a house is met (a lamp may be passing)")
+	for _ = 1, 25 do if has(tick(G), "house_ok") then chimed = true end end
 	ok(chimed or Board.houseState(B, target) ~= "ok", "a house that gets its lamps chimes")
 	for _, j in ipairs(streets) do
 		if not B.lamp[j] and B.lit[j] == 0 then
 			P.r, P.c = Board.rc(B, j)
 			evs = tick(G, { crank = 0, a = true })
 			ok(not has(evs, "unit_bad"), "no buzz the instant a lamp goes wrong (it may be passing)")
-			for _ = 1, 20 do if has(tick(G), "unit_bad") then buzzed = true end end
+			for _ = 1, 30 do if has(tick(G), "unit_bad") then buzzed = true end end
 			break
 		end
 	end
@@ -116,7 +132,7 @@ end
 ok(buzzed or B.num[target] == 4, "a lamp too many buzzes once the board settles")
 -- sliding a lamp past houses never buzzes mid-slide
 do
-	Board.reset(B); P.S = Board.states(B); P.badAck = 0
+	Board.reset(B); P.S = Board.states(B); P.badAck = {}
 	local buzz = 0
 	for _, i in ipairs(B.streets) do
 		local r = Board.run(B, i, "row")
@@ -143,11 +159,15 @@ ok(Board.lamps(B) == 0, "A puts every lamp out")
 Board.setLamp(B, B.order[1], true)
 B.dot[B.streets[#B.streets]] = not B.lamp[B.streets[#B.streets]] and B.lit[B.streets[#B.streets]] == 0 or false
 tick(G, { crank = 0, leave = true })
-ok(G.state == "select" and G.save.current and G.save.current.i == 1, "leave keeps the town in the save")
+ok(G.state == "select" and G.save.wip["2:1"], "leave keeps the town in the save")
 Game.start(G, {}, 2, 1)
 ok(G.play.resumed and G.play.B.lamp[B.order[1]], "reopening restores the lamps")
 -- a mangled snapshot: lamps that see each other are dropped
-G.save.current.lamps = tostring(B.streets[1]) .. "," .. tostring(B.reach[B.streets[1]][2] or 1) .. ",999,x"
+-- peeking at another town and leaving it empty must not touch this one
+Game.start(G, {}, 2, 2)
+tick(G, { crank = 0, leave = true })
+ok(G.save.wip["2:1"] and not G.save.wip["2:2"], "an untouched town leaves no slot and keeps the other")
+G.save.wip["2:1"].lamps = tostring(B.streets[1]) .. "," .. tostring(B.reach[B.streets[1]][2] or 1) .. ",999,x"
 Game.start(G, {}, 2, 1)
 local clash = false
 for _, i in ipairs(G.play.B.streets) do if Board.clashing(G.play.B, i) then clash = true end end

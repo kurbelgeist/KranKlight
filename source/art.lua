@@ -254,57 +254,66 @@ function Art.board(P, t, frac)
 	if P.coach == 1 and P.coachHouse and (t * 2) % 2 < 1.4 then
 		local r, c = Board.rc(Bd, P.coachHouse)
 		local x, y = Art.cellXY(L, r, c)
+		local pr = math.floor(cs * 0.34) + 5 + math.floor((t * 4) % 4)
+		gfx.setColor(B)
+		gfx.setLineWidth(4)
+		gfx.drawCircleAtPoint(x + cs // 2, y + cs // 2, pr)
 		gfx.setColor(W)
-		gfx.setLineWidth(3)
-		gfx.drawRect(x - 3, y - 3, cs + 6, cs + 6)
+		gfx.setLineWidth(2)
+		gfx.drawCircleAtPoint(x + cs // 2, y + cs // 2, pr)
 		gfx.setLineWidth(1)
 	end
 
 	local cell = Board.cell(Bd, P.r, P.c)
 	local run = Board.run(Bd, cell, P.axis)
 
-	-- the crank's street: a bracket at each end, in the cell's opposite ink
+	-- the crank's street: a bold frame round the whole run, black outside and
+	-- white inside, so it reads on dark and lit cells alike, over the lamps
 	if run then
-		local a, b = run[1], run[#run]
-		local ra, ca = Board.rc(Bd, a)
-		local rb, cb = Board.rc(Bd, b)
+		local ra, ca = Board.rc(Bd, run[1])
+		local rb, cb = Board.rc(Bd, run[#run])
 		local xa, ya = Art.cellXY(L, ra, ca)
 		local xb, yb = Art.cellXY(L, rb, cb)
-		local function ink(i) gfx.setColor(Art.litNow(Bd, i, P.sweepCell, P.sweepT) and B or W) end
-		local m = math.max(3, cs // 6)
+		local x0, y0, x1, y1 = xa, ya, xb + cs, yb + cs
+		-- black 1, white 2, black 1: one of the three always contrasts
+		gfx.setColor(B)
+		gfx.drawRect(x0 - 1, y0 - 1, x1 - x0 + 3, y1 - y0 + 3)
+		gfx.setColor(W)
+		gfx.drawRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+		gfx.drawRect(x0 + 1, y0 + 1, x1 - x0 - 1, y1 - y0 - 1)
+		gfx.setColor(B)
+		gfx.drawRect(x0 + 2, y0 + 2, x1 - x0 - 3, y1 - y0 - 3)
+		-- small arrows at both ends point along it
+		local m = math.max(3, cs // 7)
+		gfx.setColor(B)
 		if P.axis == "row" then
 			local cy = ya + cs // 2
-			ink(a); gfx.fillTriangle(xa + 2, cy, xa + 2 + m, cy - m, xa + 2 + m, cy + m)
-			ink(b); gfx.fillTriangle(xb + cs - 2, cy, xb + cs - 2 - m, cy - m, xb + cs - 2 - m, cy + m)
-			-- a thin rail along the street's foot
-			for _, j in ipairs(run) do
-				local r, c = Board.rc(Bd, j)
-				local x, y = Art.cellXY(L, r, c)
-				ink(j); gfx.fillRect(x + 2, y + cs - 3, cs - 3, 1)
-			end
+			gfx.fillTriangle(x0 - 1, cy, x0 + m + 1, cy - m - 1, x0 + m + 1, cy + m + 1)
+			gfx.fillTriangle(x1 + 1, cy, x1 - m - 1, cy - m - 1, x1 - m - 1, cy + m + 1)
+			gfx.setColor(W)
+			gfx.fillTriangle(x0 + 1, cy, x0 + m, cy - m + 1, x0 + m, cy + m - 1)
+			gfx.fillTriangle(x1 - 1, cy, x1 - m, cy - m + 1, x1 - m, cy + m - 1)
 		else
 			local cx = xa + cs // 2
-			ink(a); gfx.fillTriangle(cx, ya + 2, cx - m, ya + 2 + m, cx + m, ya + 2 + m)
-			ink(b); gfx.fillTriangle(cx, yb + cs - 2, cx - m, yb + cs - 2 - m, cx + m, yb + cs - 2 - m)
-			for _, j in ipairs(run) do
-				local r, c = Board.rc(Bd, j)
-				local x, y = Art.cellXY(L, r, c)
-				ink(j); gfx.fillRect(x + cs - 3, y + 2, 1, cs - 3)
-			end
+			gfx.fillTriangle(cx, y0 - 1, cx - m - 1, y0 + m + 1, cx + m + 1, y0 + m + 1)
+			gfx.fillTriangle(cx, y1 + 1, cx - m - 1, y1 - m - 1, cx + m + 1, y1 - m - 1)
+			gfx.setColor(W)
+			gfx.fillTriangle(cx, y0 + 1, cx - m + 1, y0 + m, cx + m - 1, y0 + m)
+			gfx.fillTriangle(cx, y1 - 1, cx - m + 1, y1 - m, cx + m - 1, y1 - m)
 		end
 		gfx.setColor(W)
 
-		-- the crank mid-turn: the lamp's next cell shows as a growing outline
+		-- the crank mid-turn: a ghost lantern grows on the lamp's next cell
 		if math.abs(frac) > 0.05 then
-			local nc = Board.step(Bd, run, frac > 0 and 1 or -1)
+			local nc
+			if Board.runLamp(Bd, run) then nc = Board.step(Bd, run, frac > 0 and 1 or -1)
+			elseif not (frac < 0 and P.offRun == run) then nc = Board.enter(Bd, run, cell, frac > 0 and 1 or -1) end
 			if nc and nc > 0 then
 				local r, c = Board.rc(Bd, nc)
 				local x, y = Art.cellXY(L, r, c)
-				local g = math.floor((cs // 2 - 3) * math.min(1, math.abs(frac)) + 0.5)
-				if g >= 2 then
-					gfx.setColor(Art.litNow(Bd, nc, P.sweepCell, P.sweepT) and B or W)
-					gfx.drawCircleAtPoint(x + cs // 2, y + cs // 2, g)
-					gfx.setColor(W)
+				local g = math.floor(cs * 0.72 * math.min(1, math.abs(frac)) + 0.5)
+				if g >= 6 then
+					Art.lantern(x + cs // 2, y + cs // 2 + 1, g, not Art.litNow(Bd, nc, P.sweepCell, P.sweepT), false)
 				end
 			end
 		end
@@ -324,19 +333,37 @@ function Art.board(P, t, frac)
 		gfx.setLineWidth(1)
 	end
 
-	-- the cursor: black, white, black frame so it reads on dark and lit cells
+	-- the cursor: a thick black frame, a white one inside it, and a black hair
+	-- line inside that: it reads on dark streets, lit streets and houses alike
 	local x, y = Art.cellXY(L, P.r, P.c)
 	local p = math.floor((math.sin(t * 6) + 1) * 0.75)
 	gfx.setColor(B)
-	gfx.drawRect(x - 2 - p, y - 2 - p, cs + 5 + 2 * p, cs + 5 + 2 * p)
+	gfx.fillRect(x - 3 - p, y - 3 - p, cs + 7 + 2 * p, 3)
+	gfx.fillRect(x - 3 - p, y + cs + 1 + p, cs + 7 + 2 * p, 3)
+	gfx.fillRect(x - 3 - p, y - 3 - p, 3, cs + 7 + 2 * p)
+	gfx.fillRect(x + cs + 1 + p, y - 3 - p, 3, cs + 7 + 2 * p)
 	gfx.setColor(W)
 	gfx.setLineWidth(2)
-	gfx.drawRect(x - p, y - p, cs + 1 + 2 * p, cs + 1 + 2 * p)
+	gfx.drawRect(x - 1 - p, y - 1 - p, cs + 3 + 2 * p, cs + 3 + 2 * p)
 	gfx.setLineWidth(1)
 	gfx.setColor(B)
 	gfx.drawRect(x + 1 - p, y + 1 - p, cs - 1 + 2 * p, cs - 1 + 2 * p)
 	gfx.setColor(W)
 	return L
+end
+
+-- the crank's axis as a big double arrow: along the row or the column
+function Art.axisGlyph(x, y, axis)
+	gfx.setColor(W)
+	if axis == "row" then
+		gfx.fillRect(x - 12, y - 1, 24, 3)
+		gfx.fillTriangle(x - 17, y, x - 10, y - 6, x - 10, y + 6)
+		gfx.fillTriangle(x + 17, y, x + 10, y - 6, x + 10, y + 6)
+	else
+		gfx.fillRect(x - 1, y - 12, 3, 24)
+		gfx.fillTriangle(x, y - 17, x - 6, y - 10, x + 6, y - 10)
+		gfx.fillTriangle(x, y + 17, x - 6, y + 10, x + 6, y + 10)
+	end
 end
 
 -- ------------------------------------------------------------------ the panel lamp
