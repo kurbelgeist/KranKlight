@@ -312,6 +312,14 @@ function Board.applyHint(B, c)
 	end
 	B.dot[c] = false
 	B.lamp[c] = true
+	-- a numbered house beside it that now has too many loses a wrong one
+	for _, h in ipairs(Board.adj(B, c)) do
+		for _, j in ipairs(Board.adj(B, h)) do
+			if B.num[h] >= 0 and Board.lampsAt(B, h) > B.num[h] and B.lamp[j] and not B.sol[j] then
+				B.lamp[j] = false; cleared[#cleared + 1] = j
+			end
+		end
+	end
 	Board.relight(B)
 	return cleared, true
 end

@@ -78,7 +78,11 @@ function Game.featProgress(G, id)
 	end
 	if id == "slides" then return math.min(1000, s.slides), 1000 end
 	if id == "towns_100" then return math.min(100, Game.totalSolved(G)), 100 end
-	if id == "streak_7" then return math.min(7, s.daily.streak or 0), 7 end
+	if id == "streak_7" then
+		-- (a lapsed streak is no streak)
+		local live = (s.daily.last == G.day or s.daily.last == G.day - 1) and (s.daily.streak or 0) or 0
+		return math.min(7, live), 7
+	end
 	if id == "stars_10" then
 		local k = 0
 		for _, r in pairs(s.solved) do if r.s >= 3 then k = k + 1 end end
@@ -380,8 +384,8 @@ local function tickPlay(G, inp, dt, evs)
 	end
 	P.sweepT = P.sweepT + dt
 	local was = P.settle or 9
-	-- the clock of rest only runs while the crank sits between detents
-	if math.abs(P.acc) < 1 and math.abs(inp.crank or 0) < 1 then P.settle = was + dt end
+	-- the clock of rest runs while the crank is still, wherever it stopped
+	if math.abs(inp.crank or 0) < 1 then P.settle = was + dt end   -- (a hand rarely stops on a detent)
 	if was < Game.SETTLE and (P.settle or 9) >= Game.SETTLE then settleNow(G, evs) end
 
 	if inp.leave then
@@ -632,7 +636,12 @@ local function tickSolved(G, inp, dt, evs)
 	if before < stamp and G.t >= stamp then ev(evs, "stamp", { stars = G.play.stars }) end
 	if inp.a or inp.b then
 		if G.t < endT then
-			if G.t > Const.CEREMONY_MIN or inp.b then G.t = endT end
+			if G.t > Const.CEREMONY_MIN or inp.b then
+				-- a skip still lights the windows and lands the stamp, with their sounds
+				if G.t < win then ev(evs, "windows") end
+				if G.t < stamp then ev(evs, "stamp", { stars = G.play.stars }) end
+				G.t = endT
+			end
 			return
 		end
 		local P = G.play

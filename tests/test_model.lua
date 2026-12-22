@@ -92,14 +92,18 @@ for _, e in ipairs(all()) do
 	for _, i in ipairs(B.streets) do
 		if not B.sol[i] and B.lit[i] == 0 and (i * 7) % 5 == 0 then Board.setLamp(B, i, true) end
 	end
-	local k = 0
+	local k, over = 0, 0
 	while not Board.solved(B) and k < 200 do
 		local c = Board.hintCell(B)
 		if not c then break end
 		Board.applyHint(B, c)
+		for _, h in ipairs(Board.adj(B, c)) do
+			if B.num[h] >= 0 and Board.lampsAt(B, h) > B.num[h] then over = over + 1 end
+		end
 		k = k + 1
 	end
 	ok(Board.solved(B), e.name .. ": hints finish it from a wrong start")
+	ok(over == 0, e.name .. ": no hint overfills a house beside it")
 end
 
 -- the solver never sees two lamps share a run
