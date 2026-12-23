@@ -36,6 +36,9 @@ function Game.new(opts)
 		tab = 2, focus = "lots", lots = { 1, 1, 1, 1, 1 }, featCursor = 1, selAcc = 0,
 		demoIdx = 0, rep = {},
 	}
+	for d, D in ipairs(Districts) do
+		for i = 1, #D.puzzles do if not save.solved[key(d, i)] then G.lots[d] = i break end end
+	end
 	Game.newDemo(G)
 	return G
 end
@@ -94,7 +97,7 @@ end
 -- every unfinished town keeps its own slot in the save (save.wip, keyed by
 -- town), so a quit, a sleep, a flat battery or a peek at another lot never
 -- costs a long Castle Hill. At most Game.WIP_MAX slots; the oldest goes first.
-Game.WIP_MAX = 12
+Game.WIP_MAX = 24
 
 local function wipKey(d, i, day)
 	if d == "daily" then return "daily:" .. tostring(day) end
@@ -333,7 +336,7 @@ local function finish(G, evs)
 		-- the day the town was drawn for, not today: a daily left open across
 		-- midnight counts for the day it belongs to
 		local D, day = s.daily, P.day or G.day
-		if D.last < day then
+		if D.last < day or D.last > day + 1 then
 			D.streak = (D.last == day - 1) and D.streak + 1 or 1
 			D.last = day
 		end
@@ -351,7 +354,7 @@ local function finish(G, evs)
 			award(G, evs, "first_castle")
 			if P.hints == 0 then award(G, evs, "no_hint_castle") end
 		end
-		if P.d == 3 and secs <= 90 then award(G, evs, "fast_oldtown") end
+		if P.d == 3 and secs <= 90 and P.hints == 0 then award(G, evs, "fast_oldtown") end
 		local three = 0
 		for _, r in pairs(s.solved) do if r.s >= 3 then three = three + 1 end end
 		if three >= 10 then award(G, evs, "stars_10") end
@@ -416,7 +419,7 @@ local function tickPlay(G, inp, dt, evs)
 		return
 	end
 	-- the clock waits while a coach plate is up: reading is not playing
-	if not P.coach then P.time = P.time + dt end
+	if not P.coach or (P.changes or 0) > 0 then P.time = P.time + dt end
 	if P.coach then
 		P.coachT = P.coachT + dt
 		P.coachChanges0 = P.coachChanges0 or (P.changes or 0)

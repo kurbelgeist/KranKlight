@@ -235,16 +235,16 @@ local function featsPanel(G)
 		end
 	end
 	local f = Const.FEATS[G.featCursor]
-	Art.text(f.name, 260, 96, Art.fonts.bold)
-	Art.text(f.how, 260, 116, Art.fonts.small)
-	if G.save.feats[f.id] then Art.text("earned", 260, 140, Art.fonts.small)
+	Art.text(f.name, 246, 96, Art.fonts.bold)
+	Art.text(f.how, 246, 116, Art.fonts.small)
+	if G.save.feats[f.id] then Art.text("earned", 246, 140, Art.fonts.small)
 	else
 		local cur, goal = Game.featProgress(G, f.id)
 		if cur then
-			Art.text(cur .. " / " .. goal, 260, 140, Art.fonts.small)
+			Art.text(cur .. " / " .. goal, 246, 140, Art.fonts.small)
 			gfx.setColor(W)
-			gfx.drawRect(260, 158, 120, 8)
-			gfx.fillRect(262, 160, math.floor(116 * cur / goal), 4)
+			gfx.drawRect(246, 158, 120, 8)
+			gfx.fillRect(248, 160, math.floor(116 * cur / goal), 4)
 		end
 	end
 end
